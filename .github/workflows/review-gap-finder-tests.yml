@@ -1,0 +1,26 @@
+name: Review Gap Finder prototype tests
+
+on:
+  push:
+    branches:
+      - review-gap-finder-prototype
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run unit tests
+        run: |
+          cd prototype
+          python -m unittest -v
+      - name: Run sample CSV
+        run: |
+          python prototype/review_gap_finder.py prototype/sample_reviews.csv /tmp/review-gap-report.json
+          python -c "import json; r=json.load(open('/tmp/review-gap-report.json')); assert r['businesses_found'] >= 1; print('Sample report OK:', r['businesses_found'], 'businesses')"
