@@ -1,4 +1,4 @@
-"""Rank local businesses by unanswered low-star reviews in supplied CSV exports.
+"""Rank local businesses by unanswered low-star reviews in supplied CSV/JSON exports.
 
 This module analyzes exported review rows. It does not scrape Google Maps.
 """
@@ -32,13 +32,12 @@ def parse_date(value):
     if not value:
         return None
     raw = str(value).strip()
-    candidates = [raw, raw.replace("Z", "+00:00")]
     for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y"):
         try:
             return datetime.strptime(raw, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
             pass
-    for candidate in candidates:
+    for candidate in (raw, raw.replace("Z", "+00:00")):
         try:
             dt = datetime.fromisoformat(candidate)
             if dt.tzinfo is None:
@@ -73,18 +72,13 @@ def analyze_rows(rows, now=None, recent_days=90):
         ), "Unknown business")).strip()
         address = str(first(row, ("address", "street", "fullAddress"))).strip()
         place_id = str(first(row, ("placeId", "place_id", "googlePlaceId"))).strip()
-        # Prefer a stable provider ID; otherwise group by visible business identity.
         key = ("id", place_id) if place_id else ("name_address", name.lower(), address.lower())
         groups[key].append((row, name, address, rating))
 
     leads = []
     for items in groups.values():
         ratings = [item[3] for item in items]
-        negative = []
-        unanswered = []
-        recent_unanswered = []
-        evidence = []
-
+        negative, unanswered, recent_unanswered, evidence = [], [], [], []
         for row, _, _, rating in items:
             if rating > 2:
                 continue
@@ -95,27 +89,20 @@ def analyze_rows(rows, now=None, recent_days=90):
             review_date = parse_date(first(row, (
                 "publishedAtDate", "published_at", "date", "reviewDate", "createdAt"
             )))
-            # Missing/unparseable dates are not falsely labelled as recent.
             if review_date and 0 <= (now - review_date).days <= recent_days:
                 recent_unanswered.append(row)
             if len(evidence) < 3:
                 evidence.append({
                     "rating": rating,
-                    "review_text": str(first(row, (
-                        "text", "reviewText", "review", "comment"
-                    )))[:400],
+                    "review_text": str(first(row, ("text", "reviewText", "review", "comment")))[:400],
                     "date": str(first(row, (
                         "publishedAtDate", "published_at", "date", "reviewDate", "createdAt"
                     ))),
                     "date_verified": review_date is not None,
                 })
 
-        avg = round(sum(ratings) / len(ratings), 2)
-        total = len(ratings)
-        unanswered_count = len(unanswered)
-        recent_count = len(recent_unanswered)
-
-        # Transparent heuristic, not a conversion prediction.
+        avg, total = round(sum(ratings) / len(ratings), 2), len(ratings)
+        unanswered_count, recent_count = len(unanswered), len(recent_unanswered)
         score = min(55, recent_count * 11) + min(25, unanswered_count * 5)
         if avg < 3.5:
             score += 15
@@ -123,8 +110,6 @@ def analyze_rows(rows, now=None, recent_days=90):
             score += 8
         if total >= 20:
             score += 5
-        score = min(100, score)
-
         sample = items[0][0]
         leads.append({
             "business_name": items[0][1],
@@ -136,7 +121,7 @@ def analyze_rows(rows, now=None, recent_days=90):
             "negative_reviews_1_2_star": len(negative),
             "unanswered_negative_reviews": unanswered_count,
             "recent_unanswered_negative_reviews": recent_count,
-            "opportunity_score": score,
+            "opportunity_score": min(100, score),
             "evidence": evidence,
             "reason": "Low-star reviews have no visible owner response in the supplied data.",
         })
@@ -158,18 +143,53 @@ def analyze_rows(rows, now=None, recent_days=90):
     }
 
 
+def load_rows(source):
+    """Load CSV or JSON. JSON may be a list or an Apify {items: [...]} export."""
+    if source.suffix.lower() == ".csv":
+        with source.open("r", encoding="utf-8-sig", newline="") as handle:
+            return list(csv.DictReader(handle))
+    if source.suffix.lower() == ".json":
+        payload = json.loads(source.read_text(encoding="utf-8"))
+        if isinstance(payload, list):
+            return payload
+        if isinstance(payload, dict) and isinstance(payload.get("items"), list):
+            return payload["items"]
+        raise ValueError("JSON must be a list of review objects or an object with an 'items' list.")
+    raise ValueError("Input file must end in .csv or .json.")
+
+
+def write_leads_csv(leads, destination):
+    fields = [
+        "business_name", "address", "website", "phone", "average_rating_in_input",
+        "reviews_analyzed", "negative_reviews_1_2_star",
+        "unanswered_negative_reviews", "recent_unanswered_negative_reviews",
+        "opportunity_score", "evidence"
+    ]
+    with destination.open("w", encoding="utf-8-sig", newline="") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields, extrasaction="ignore")
+        writer.writeheader()
+        for lead in leads:
+            row = dict(lead)
+            row["evidence"] = " | ".join(
+                f'{item["rating"]}★: {item["review_text"]}' for item in lead["evidence"]
+            )
+            writer.writerow(row)
+
+
 def main():
     if len(sys.argv) < 2:
-        raise SystemExit("Usage: python review_gap_finder.py reviews.csv [output.json]")
+        raise SystemExit(
+            "Usage: python review_gap_finder.py reviews.csv|reviews.json [report.json] [leads.csv]"
+        )
     source = Path(sys.argv[1])
-    with source.open("r", encoding="utf-8-sig", newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    report = analyze_rows(rows)
+    report = analyze_rows(load_rows(source))
     rendered = json.dumps(report, ensure_ascii=False, indent=2)
     if len(sys.argv) > 2:
         Path(sys.argv[2]).write_text(rendered, encoding="utf-8")
     else:
         print(rendered)
+    if len(sys.argv) > 3:
+        write_leads_csv(report["leads"], Path(sys.argv[3]))
 
 
 if __name__ == "__main__":
