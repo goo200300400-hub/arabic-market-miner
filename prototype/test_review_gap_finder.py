@@ -28,6 +28,13 @@ class ReviewGapFinderTests(unittest.TestCase):
         report = analyze_rows(rows, now=self.now)
         self.assertEqual(report["leads"][0]["unanswered_negative_reviews"], 0)
 
+    def test_google_scraper_owner_reply_field_is_recognized(self):
+        rows = [{"title": "Cafe A", "stars": "1",
+                 "responseFromOwnerText": "Thank you for the feedback.",
+                 "publishedAtDate": "2026-12-01"}]
+        lead = analyze_rows(rows, now=self.now)["leads"][0]
+        self.assertEqual(lead["unanswered_negative_reviews"], 0)
+
     def test_missing_date_is_not_mislabelled_as_recent(self):
         rows = [{"title": "Cafe A", "stars": "1", "ownerResponse": ""}]
         lead = analyze_rows(rows, now=self.now)["leads"][0]
