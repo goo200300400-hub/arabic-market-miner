@@ -51,7 +51,8 @@ def parse_date(value):
 def has_owner_reply(row):
     reply = first(row, (
         "ownerResponse", "owner_response", "responseFromOwner",
-        "reply", "businessReply", "response", "ownerReply"
+        "reply", "businessReply", "response", "ownerReply",
+        "responseFromOwnerText", "responseFromOwnerTextTranslated", "ownerResponseText"
     ))
     return bool(str(reply).strip())
 
@@ -68,7 +69,7 @@ def analyze_rows(rows, now=None, recent_days=90):
             rows_without_rating += 1
             continue
         name = str(first(row, (
-            "title", "businessName", "business_name", "name", "placeName"
+            "title", "businessName", "business_name", "name", "placeName", "placeTitle"
         ), "Unknown business")).strip()
         address = str(first(row, ("address", "street", "fullAddress"))).strip()
         place_id = str(first(row, ("placeId", "place_id", "googlePlaceId"))).strip()
@@ -114,8 +115,8 @@ def analyze_rows(rows, now=None, recent_days=90):
         leads.append({
             "business_name": items[0][1],
             "address": items[0][2],
-            "website": first(sample, ("website", "websiteUrl", "url")),
-            "phone": first(sample, ("phone", "phoneNumber", "phone_number")),
+            "website": first(sample, ("website", "websiteUrl", "url", "placeUrl")),
+            "phone": first(sample, ("phone", "phoneNumber", "phone_number", "phoneUnformatted")),
             "average_rating_in_input": avg,
             "reviews_analyzed": total,
             "negative_reviews_1_2_star": len(negative),
