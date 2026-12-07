@@ -41,7 +41,7 @@ The JSON input can be a list of review objects or an object with an `items` arra
 - Address: `address`, `fullAddress`
 - Rating: `stars`, `rating`, `reviewRating`
 - Review text: `text`, `reviewText`, `review`
-- Owner reply: `ownerResponse`, `owner_response`, `reply`, `businessReply`
+- Owner reply: `ownerResponse`, `owner_response`, `responseFromOwnerText`, `reply`, `businessReply`
 - Date: `publishedAtDate`, `published_at`, `date`, `reviewDate`
 - Contact: `website`, `websiteUrl`, `phone`, `phoneNumber`
 
